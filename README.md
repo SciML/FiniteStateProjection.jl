@@ -10,7 +10,7 @@ Finite State Projection [[1]](#1)  algorithms for chemical reaction networks bas
   - FSP equations are generated as `ODEFunction`/`ODEProblem`s and can be solved with [DifferentialEquations.jl](https://github.com/SciML/DifferentialEquations.jl), with on-the-fly generation of targeted functions for improved performance
   - The Chemical Master Equation can be represented as a `SparseMatrixCSC`
 
-More information is available in the [documentation](https://kaandocal.github.io/FiniteStateProjection.jl/dev/). Please feel free to open issues and submit pull requests!
+More information is available in the [documentation](https://docs.sciml.ai/FiniteStateProjection/dev/). Please feel free to open issues and submit pull requests!
 
 ## Examples
 
