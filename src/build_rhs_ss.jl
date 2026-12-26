@@ -58,15 +58,13 @@ end
 
 ##
 
-function build_rhs_ex_ss(sys::FSPSystem; striplines::Bool = false)
+function build_rhs_ex_ss(sys::FSPSystem)
     header = build_rhs_header(sys)
     single_pass = build_rhs_singlepass_ss(sys)
 
     body = Expr(:block, header, single_pass)
 
     ex = :((du, u, p, t) -> $(body))
-
-    striplines && (ex = _striplines(ex))
 
     ex = _prettify(_flatten(ex))
 
@@ -80,7 +78,7 @@ Builds the function `f(du,u,p,t)` that defines the right-hand side of the CME
 for use with `SteadyStateProblem`s.
 """
 function build_rhs_ss(sys::FSPSystem)
-    return @RuntimeGeneratedFunction(build_rhs_ex_ss(sys; striplines = false))
+    return @RuntimeGeneratedFunction(build_rhs_ex_ss(sys))
 end
 
 ##

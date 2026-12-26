@@ -102,7 +102,7 @@ end
 
 ##
 
-function build_rhs_ex(sys::FSPSystem; striplines::Bool = false)
+function build_rhs_ex(sys::FSPSystem)
     header = build_rhs_header(sys)
     first_pass = build_rhs_firstpass(sys)
     second_pass = build_rhs_secondpass(sys)
@@ -110,8 +110,6 @@ function build_rhs_ex(sys::FSPSystem; striplines::Bool = false)
     body = Expr(:block, header, first_pass, second_pass)
 
     ex = :((du, u, p, t) -> $(body))
-
-    striplines && (ex = _striplines(ex))
 
     ex = _prettify(_flatten(ex))
 
@@ -125,7 +123,7 @@ Builds the function `f(du,u,p,t)` that defines the right-hand side of the CME
 for use with DifferentialEquations.jl.
 """
 function build_rhs(sys::FSPSystem)
-    return @RuntimeGeneratedFunction(build_rhs_ex(sys; striplines = false))
+    return @RuntimeGeneratedFunction(build_rhs_ex(sys))
 end
 
 ##

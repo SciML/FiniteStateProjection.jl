@@ -78,8 +78,8 @@ function _flatten(ex)
 end
 
 _unresolve(ex) = _prewalk(_unresolve1, ex)
-function _prettify(ex; lines = false)
-    ex = lines ? ex : _striplines(ex)
+function _prettify(ex)
+    ex = _striplines(ex)
     return _unresolve(_flatten(ex))
 end
 
