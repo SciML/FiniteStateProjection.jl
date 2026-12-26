@@ -6,7 +6,6 @@ using FiniteStateProjection
 using Catalyst
 using SparseArrays
 using LinearAlgebra
-using Sundials
 using Random
 
 marg(vec; dims) = dropdims(sum(vec; dims); dims)

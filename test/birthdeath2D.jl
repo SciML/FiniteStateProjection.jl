@@ -7,7 +7,6 @@ using Catalyst
 using SparseArrays
 using LinearAlgebra
 using Random
-using Sundials
 
 marg(vec; dims) = dropdims(sum(vec; dims); dims)
 
