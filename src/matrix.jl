@@ -28,8 +28,6 @@ function create_sparsematrix(sys::FSPSystem, dims::NTuple, ps, t)
     S::Matrix{Int64} = netstoichmat(sys.rs)
     for (i, rf) in enumerate(sys.rfs)
         for (idx_cin, idx_cout) in pairedindices(sys.ih, dims, CartesianIndex(S[:, i]...))
-            idx_lin = lind[idx_cin]
-            idx_lout = lind[idx_cout]
             push!(I, lind[idx_cout])
             push!(J, lind[idx_cin])
 
@@ -58,8 +56,6 @@ function create_sparsematrix_ss(sys::FSPSystem, dims::NTuple, ps)
     S::Matrix{Int64} = netstoichmat(sys.rs)
     for (i, rf) in enumerate(sys.rfs)
         for (idx_cin, idx_cout) in pairedindices(sys.ih, dims, CartesianIndex(S[:, i]...))
-            idx_lin = lind[idx_cin]
-            idx_lout = lind[idx_cout]
             push!(I, lind[idx_cout])
             push!(J, lind[idx_cin])
 
