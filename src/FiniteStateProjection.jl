@@ -102,14 +102,45 @@ include("build_rhs.jl")
 include("build_rhs_ss.jl")
 include("matrix.jl")
 
+# Precompile the two documented examples (README): a birth-death process over one
+# species and the telegraph model over two. The reaction networks are built with
+# `eval` because macro expansion of `@reaction_network` is the most expensive
+# first call (several seconds) and is only cached when it runs, not when it is
+# expanded while the workload block is lowered.
 @setup_workload begin
     @compile_workload begin
-        reaction_system = Catalyst.@reaction_network begin
-            birth, 0 --> A
-            death, A --> 0
-        end
-        system = FSPSystem(reaction_system)
-        SparseArrays.SparseMatrixCSC(system, (3,), [:birth => 1.0, :death => 0.5], 0)
+        birth_death = eval(
+            :(
+                Catalyst.@reaction_network begin
+                    σ, 0 --> A
+                    d, A --> 0
+                end
+            )
+        )
+        sys = FSPSystem(birth_death)
+        ps = [:σ => 10.0, :d => 1.0]
+        u0 = zeros(50)
+        prob = ODEProblem(sys, u0, (0, 10.0), ps)
+        prob.f(similar(u0), u0, prob.p, 0.0)
+        SteadyStateProblem(sys, zeros(50), ps)
+        SparseArrays.SparseMatrixCSC(sys, (50,), ps, 0.0)
+
+        telegraph = eval(
+            :(
+                Catalyst.@reaction_network begin
+                    σ_on * (1 - G_on), 0 --> G_on
+                    σ_off, G_on --> 0
+                    ρ, G_on --> G_on + M
+                    d, M --> 0
+                end
+            )
+        )
+        sys = FSPSystem(telegraph)
+        u0 = zeros(2, 50)
+        prob = ODEProblem(
+            sys, u0, (0, 10.0), [:σ_on => 0.25, :σ_off => 0.15, :ρ => 15.0, :d => 1.0]
+        )
+        prob.f(similar(u0), u0, prob.p, 0.0)
     end
 end
 
