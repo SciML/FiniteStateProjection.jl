@@ -30,7 +30,6 @@ SciMLBase = "3.21"
 SciMLTesting = "2.4"
 SparseArrays = "1.10"
 SteadyStateDiffEq = "2.5"
-Sundials = "6"
 SymbolicIndexingInterface = "0.3.48"
 Symbolics = "7.39.2"
 SymbolicUtils = "4.35"
@@ -46,9 +45,8 @@ Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 SafeTestsets = "1bc83da4-3b8d-516f-aca4-4fe02f6d838f"
 SciMLTesting = "09d9d899-5365-40a9-917a-5f67fddea283"
 SteadyStateDiffEq = "9672c7b4-1e72-59bd-8a11-6ac3964bc41f"
-Sundials = "c3572dad-4567-51f8-b174-8c6c989267f4"
 TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["Distributions", "LinearAlgebra", "OrdinaryDiffEq", "Random", "SafeTestsets", "SciMLTesting", "SteadyStateDiffEq", "Sundials", "TOML", "Test"]
+test = ["Distributions", "LinearAlgebra", "OrdinaryDiffEq", "Random", "SafeTestsets", "SciMLTesting", "SteadyStateDiffEq", "TOML", "Test"]
