@@ -43,6 +43,29 @@ end
 
 ##
 
+@inline _rhs_getindex(A, i) = @inbounds A[i]
+@inline _rhs_setindex!(A, x, i) = @inbounds setindex!(A, x, i)
+
+function _rhs_accessors(unchecked)
+    if unchecked
+        return GlobalRef(@__MODULE__, :_rhs_getindex), GlobalRef(@__MODULE__, :_rhs_setindex!)
+    end
+    return GlobalRef(Base, :getindex), GlobalRef(Base, :setindex!)
+end
+
+_rhs_inbounds(u, du, limits) = false
+@inline function _rhs_inbounds(u::Array{<:Any, N}, du::Array{<:Any, N}, limits::NTuple{N, Int}) where {N}
+    return axes(u) == axes(du) && all(i -> max(1, size(u, i)) <= limits[i], 1:N)
+end
+
+function _rhs_shift_limits(S)
+    # pairedindices clips the two axes to their overlap; its endpoint
+    # arithmetic must not overflow before it constructs the iterators.
+    any(s -> s <= typemin(Int) || s > typemax(Int), S) && return nothing
+    limit = typemax(Int) - Int(maximum(abs, S; init = 0))
+    return ntuple(_ -> limit, size(S, 1))
+end
+
 """
     build_rhs_firstpass(sys::FSPSystem)
 
@@ -53,11 +76,16 @@ can be done in one go for all reactions.
 
 See also: [`build_rhs`](@ref)
 """
-function build_rhs_firstpass(sys::FSPSystem)
+function build_rhs_firstpass(sys::FSPSystem, unchecked = false)
     isempty(sys.rfs) && return quote end
 
-    first_line = :(du[idx_in] = -u[idx_in] * $(sys.rfs[1].expression))
-    other_lines = (:(du[idx_in] -= u[idx_in] * $(rf.expression)) for rf in sys.rfs[2:end])
+    read, write = _rhs_accessors(unchecked)
+    u_in = :($read(u, idx_in))
+    du_in = :($read(du, idx_in))
+    first_line = :($write(du, -$u_in * $(sys.rfs[1].expression), idx_in))
+    other_lines = (
+        :($write(du, $du_in - $u_in * $(rf.expression), idx_in)) for rf in sys.rfs[2:end]
+    )
 
     return quote
         for idx_in in singleindices($(sys.ih), u)
@@ -80,17 +108,18 @@ random memory access reactions are processed one by one.
 
 See also: [`build_rhs`](@ref)
 """
-function build_rhs_secondpass(sys::FSPSystem)
+function build_rhs_secondpass(sys::FSPSystem, S = nothing, unchecked = false)
     isempty(sys.rfs) && return quote end
 
-    S = netstoichmat(sys.rs)
+    isnothing(S) && (S = netstoichmat(sys.rs))
+    read, write = _rhs_accessors(unchecked)
     ret = Expr(:block)
 
     for (i, rf) in enumerate(sys.rfs)
         ex = quote
             for (idx_in, idx_out) in
                 pairedindices($(sys.ih), u, $(CartesianIndex(S[:, i]...)))
-                du[idx_out] += u[idx_in] * $(rf.expression)
+                $write(du, $read(du, idx_out) + $read(u, idx_in) * $(rf.expression), idx_out)
             end
         end
 
@@ -102,19 +131,35 @@ end
 
 ##
 
-function build_rhs_ex(sys::FSPSystem)
+function _build_rhs_ex(sys::FSPSystem, build_body)
     header = build_rhs_header(sys)
-    first_pass = build_rhs_firstpass(sys)
-    second_pass = build_rhs_secondpass(sys)
+    S = isempty(sys.rfs) ? nothing : netstoichmat(sys.rs)
+    checked = build_body(sys, S, false)
+    body = checked
+    if sys.ih isa DefaultIndexHandler && S !== nothing
+        limits = _rhs_shift_limits(S)
+        if limits !== nothing
+            unchecked = build_body(sys, S, true)
+            guard = GlobalRef(@__MODULE__, :_rhs_inbounds)
+            body = :(
+                if $guard(u, du, $limits)
+                    $unchecked
+                else
+                    $checked
+                end
+            )
+        end
+    end
 
-    body = Expr(:block, header, first_pass, second_pass)
-
-    ex = :((du, u, p, t) -> $(body))
-
-    ex = _prettify(_flatten(ex))
-
-    return ex
+    ex = :((du, u, p, t) -> $(Expr(:block, header, body)))
+    return _prettify(_flatten(ex))
 end
+
+function _build_rhs_transient_body(sys, S, unchecked)
+    return Expr(:block, build_rhs_firstpass(sys, unchecked), build_rhs_secondpass(sys, S, unchecked))
+end
+
+build_rhs_ex(sys::FSPSystem) = _build_rhs_ex(sys, _build_rhs_transient_body)
 
 """
     build_rhs(sys::FSPSystem)

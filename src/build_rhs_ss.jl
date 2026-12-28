@@ -34,19 +34,20 @@ are ignored.
 
 See also: [`build_rhs_ss`](@ref)
 """
-function build_rhs_singlepass_ss(sys::FSPSystem)
+function build_rhs_singlepass_ss(sys::FSPSystem, S = nothing, unchecked = false)
     isempty(sys.rfs) && return quote end
 
-    S = netstoichmat(sys.rs)
+    isnothing(S) && (S = netstoichmat(sys.rs))
+    read, write = _rhs_accessors(unchecked)
     ret = Expr(:block, :(fill!(du, 0)))
 
     for (i, rf) in enumerate(sys.rfs)
         ex = quote
             for (idx_in, idx_out) in
                 pairedindices($(sys.ih), u, $(CartesianIndex(S[:, i]...)))
-                rate = u[idx_in] * $(rf.expression)
-                du[idx_in] -= rate
-                du[idx_out] += rate
+                rate = $read(u, idx_in) * $(rf.expression)
+                $write(du, $read(du, idx_in) - rate, idx_in)
+                $write(du, $read(du, idx_out) + rate, idx_out)
             end
         end
 
@@ -58,18 +59,7 @@ end
 
 ##
 
-function build_rhs_ex_ss(sys::FSPSystem)
-    header = build_rhs_header(sys)
-    single_pass = build_rhs_singlepass_ss(sys)
-
-    body = Expr(:block, header, single_pass)
-
-    ex = :((du, u, p, t) -> $(body))
-
-    ex = _prettify(_flatten(ex))
-
-    return ex
-end
+build_rhs_ex_ss(sys::FSPSystem) = _build_rhs_ex(sys, build_rhs_singlepass_ss)
 
 """
     build_rhs_ss(sys::FSPSystem)

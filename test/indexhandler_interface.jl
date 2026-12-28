@@ -4,7 +4,7 @@ using FiniteStateProjection: AbstractIndexHandler, DefaultIndexHandler, FSPSyste
     PermutingIndexHandler, SteadyState
 import FiniteStateProjection:
     build_rhs_header, getsubstitutions, pairedindices, singleindices
-using SciMLBase: NullParameters, ODEProblem
+using SciMLBase: NullParameters, ODEProblem, SteadyStateProblem
 import Base: LinearIndices, vec
 import SparseArrays: SparseMatrixCSC
 
@@ -53,6 +53,29 @@ end
     default_problem.f(default_du, u0, default_problem.p, 0.0)
     custom_problem.f(custom_du, u0, custom_problem.p, 0.0)
     @test custom_du == default_du
+end
+
+@testset "Generated RHS bounds checks" begin
+    rs = @reaction_network begin
+        1.5, 0 --> A
+        2.0, A --> B
+        0.75, B --> 0
+    end
+    sys = FSPSystem(rs)
+    u = [0.5 0.04 0.1; 0.125 0.2 0.035]
+    for prob in (ODEProblem(sys, u, (0.0, 1.0)), SteadyStateProblem(sys, u))
+        du = similar(u)
+        checked = similar(u)
+        prob.f(du, u, prob.p, 0.0)
+        prob.f(view(checked, :, :), u, prob.p, 0.0)
+        @test isequal(du, checked)
+        prob.f(checked, view(u, :, :), prob.p, 0.0)
+        @test isequal(du, checked)
+        @test_throws BoundsError prob.f(zeros(3, 2), u, prob.p, 0.0)
+
+        empty = zeros(0, 3)
+        @test isnothing(prob.f(similar(empty), empty, prob.p, 0.0))
+    end
 end
 
 @testset "Sparse assembly parameter handling" begin
