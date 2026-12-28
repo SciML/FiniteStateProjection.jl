@@ -50,12 +50,18 @@ function create_sparsematrix_ss(sys::FSPSystem, dims::NTuple, ps)
     Ntot = prod(dims)
     lind = LinearIndices(sys.ih, dims)
     ps_tuple = ps isa SciMLBase.NullParameters ? () : Tuple(ps)
+    nreactions = length(sys.rfs)
+    diagonal = if sys.ih isa DefaultIndexHandler && nreactions > 1
+        (Vector{Float64}(undef, Ntot), falses(Ntot))
+    else
+        nothing
+    end
 
     I = Int[]
     J = Int[]
     V = Float64[]
 
-    predsize = 2 * Ntot * length(equations(sys.rs))
+    predsize = Ntot * (diagonal === nothing ? 2 * nreactions : nreactions + 1)
 
     sizehint!(I, predsize)
     sizehint!(J, predsize)
@@ -64,13 +70,24 @@ function create_sparsematrix_ss(sys::FSPSystem, dims::NTuple, ps)
     S::Matrix{Int64} = netstoichmat(sys.rs)
     for (i, rf) in enumerate(sys.rfs)
         shift = CartesianIndex(Tuple(@view S[:, i]))
-        _append_ss_reaction!(I, J, V, rf, lind, pairedindices(sys.ih, dims, shift), ps_tuple)
+        _append_ss_reaction!(I, J, V, diagonal, rf, lind, pairedindices(sys.ih, dims, shift), ps_tuple)
+    end
+
+    if diagonal !== nothing
+        values, touched = diagonal
+        for col in eachindex(touched)
+            if touched[col]
+                push!(I, col)
+                push!(J, col)
+                push!(V, values[col])
+            end
+        end
     end
 
     return sparse(I, J, V)
 end
 
-function _append_ss_reaction!(I, J, V, rf, lind, indices, ps::Tuple)
+function _append_ss_reaction!(I, J, V, ::Nothing, rf, lind, indices, ps::Tuple)
     for (idx_in, idx_out) in indices
         col = lind[idx_in]
         push!(I, lind[idx_out])
@@ -82,6 +99,31 @@ function _append_ss_reaction!(I, J, V, rf, lind, indices, ps::Tuple)
         push!(J, col)
         push!(V, -rate)
     end
+    return nothing
+end
+
+function _append_ss_reaction!(I, J, V, diagonal::Tuple, rf, lind, indices, ps::Tuple)
+    for (idx_in, idx_out) in indices
+        col = lind[idx_in]
+        row = lind[idx_out]
+        rate = rf(idx_in, 0, ps...)
+        if row == col
+            _accumulate_ss_diagonal!(diagonal, col, convert(Float64, rate))
+        else
+            push!(I, row)
+            push!(J, col)
+            push!(V, rate)
+        end
+        _accumulate_ss_diagonal!(diagonal, col, convert(Float64, -rate))
+    end
+    return nothing
+end
+
+@inline function _accumulate_ss_diagonal!(diagonal, col, value)
+    values, touched = diagonal
+    # Match sparse's duplicate summation, starting with the first stored value.
+    values[col] = touched[col] ? values[col] + value : value
+    touched[col] = true
     return nothing
 end
 
