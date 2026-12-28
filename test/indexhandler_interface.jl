@@ -1,10 +1,10 @@
 using Test
 using Catalyst: @reaction_network
 using FiniteStateProjection: AbstractIndexHandler, DefaultIndexHandler, FSPSystem,
-    PermutingIndexHandler
+    PermutingIndexHandler, SteadyState
 import FiniteStateProjection:
     build_rhs_header, getsubstitutions, pairedindices, singleindices
-using SciMLBase: ODEProblem
+using SciMLBase: NullParameters, ODEProblem
 import Base: LinearIndices, vec
 import SparseArrays: SparseMatrixCSC
 
@@ -53,6 +53,31 @@ end
     default_problem.f(default_du, u0, default_problem.p, 0.0)
     custom_problem.f(custom_du, u0, custom_problem.p, 0.0)
     @test custom_du == default_du
+end
+
+@testset "Sparse assembly parameter handling" begin
+    constant_rates = @reaction_network begin
+        2.0, 0 --> X
+        3.0, X --> 0
+    end
+    for sys in (FSPSystem(constant_rates), FSPSystem(constant_rates, DelegatingIndexHandler{1}()))
+        @test SparseMatrixCSC(sys, (3,), NullParameters(), 0.0) ==
+            [-2.0 3.0 0.0; 2.0 -5.0 6.0; 0.0 2.0 -8.0]
+        @test SparseMatrixCSC(sys, (3,), NullParameters(), SteadyState()) ==
+            [-2.0 3.0 0.0; 2.0 -5.0 6.0; 0.0 2.0 -6.0]
+        @test size(SparseMatrixCSC(sys, (0,), NullParameters(), 0.0)) == (0, 0)
+        @test size(SparseMatrixCSC(sys, (0,), NullParameters(), SteadyState())) == (0, 0)
+    end
+
+    parameterized = @reaction_network begin
+        birth, 0 --> X
+        death, X --> 0
+    end
+    sys = FSPSystem(parameterized)
+    pmap = [:birth => big"9007199254740993", :death => big"2"]
+    @test SparseMatrixCSC(sys, (3,), pmap, 0.0)[2, 2] == -9007199254740996.0
+    @test_throws KeyError SparseMatrixCSC(sys, (3,), pmap[1:1], 0.0)
+    @test_throws KeyError SparseMatrixCSC(sys, (3,), pmap[1:1], SteadyState())
 end
 
 @testset "Index handler error handling" begin
