@@ -3,7 +3,8 @@ using Catalyst: @reaction_network
 using FiniteStateProjection: AbstractIndexHandler, DefaultIndexHandler, FSPSystem,
     PermutingIndexHandler, SteadyState
 import FiniteStateProjection:
-    build_rhs_header, getsubstitutions, pairedindices, singleindices
+    build_rhs_firstpass, build_rhs_header, build_rhs_secondpass, build_rhs_singlepass_ss,
+    getsubstitutions, pairedindices, singleindices
 using SciMLBase: NullParameters, ODEProblem, SteadyStateProblem
 import Base: LinearIndices, vec
 import SparseArrays: SparseMatrixCSC
@@ -31,6 +32,10 @@ function build_rhs_header(::FSPSystem{<:DelegatingIndexHandler})
     end
 end
 
+build_rhs_firstpass(::FSPSystem{<:DelegatingIndexHandler{2}}) = :(du .= 2 .* u)
+build_rhs_secondpass(::FSPSystem{<:DelegatingIndexHandler{2}}) = :(du .+= 3)
+build_rhs_singlepass_ss(::FSPSystem{<:DelegatingIndexHandler{2}}) = :(du .= 4 .* u)
+
 @testset "Public index-handler interface" begin
     rs = @reaction_network begin
         birth, 0 --> X
@@ -53,6 +58,25 @@ end
     default_problem.f(default_du, u0, default_problem.p, 0.0)
     custom_problem.f(custom_du, u0, custom_problem.p, 0.0)
     @test custom_du == default_du
+end
+
+@testset "Custom generated RHS passes" begin
+    rs = @reaction_network begin
+        birth, 0 --> A
+        death, A + B --> 0
+    end
+    sys = FSPSystem(rs, DelegatingIndexHandler{2}())
+    pmap = [:birth => 2.0, :death => 1.0]
+    u = [1.0 2.0; 3.0 4.0]
+    du = similar(u)
+
+    transient = ODEProblem(sys, u, (0.0, 1.0), pmap)
+    transient.f(du, u, transient.p, 0.0)
+    @test du == [5.0 7.0; 9.0 11.0]
+
+    steady = SteadyStateProblem(sys, u, pmap)
+    steady.f(du, u, steady.p, 0.0)
+    @test du == [4.0 8.0; 12.0 16.0]
 end
 
 @testset "Generated RHS bounds checks" begin

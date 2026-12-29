@@ -76,7 +76,9 @@ can be done in one go for all reactions.
 
 See also: [`build_rhs`](@ref)
 """
-function build_rhs_firstpass(sys::FSPSystem, unchecked = false)
+build_rhs_firstpass(sys::FSPSystem) = _build_rhs_firstpass(sys, false)
+
+function _build_rhs_firstpass(sys::FSPSystem, unchecked)
     isempty(sys.rfs) && return quote end
 
     read, write = _rhs_accessors(unchecked)
@@ -108,7 +110,9 @@ random memory access reactions are processed one by one.
 
 See also: [`build_rhs`](@ref)
 """
-function build_rhs_secondpass(sys::FSPSystem, S = nothing, unchecked = false)
+build_rhs_secondpass(sys::FSPSystem) = _build_rhs_secondpass(sys, nothing, false)
+
+function _build_rhs_secondpass(sys::FSPSystem, S, unchecked)
     isempty(sys.rfs) && return quote end
 
     isnothing(S) && (S = netstoichmat(sys.rs))
@@ -131,15 +135,15 @@ end
 
 ##
 
-function _build_rhs_ex(sys::FSPSystem, build_body)
+function _build_rhs_ex(sys::FSPSystem, build_checked, build_unchecked)
     header = build_rhs_header(sys)
-    S = isempty(sys.rfs) ? nothing : netstoichmat(sys.rs)
-    checked = build_body(sys, S, false)
+    checked = build_checked(sys)
     body = checked
-    if sys.ih isa DefaultIndexHandler && S !== nothing
+    if sys.ih isa DefaultIndexHandler && !isempty(sys.rfs)
+        S = netstoichmat(sys.rs)
         limits = _rhs_shift_limits(S)
         if limits !== nothing
-            unchecked = build_body(sys, S, true)
+            unchecked = build_unchecked(sys, S)
             guard = GlobalRef(@__MODULE__, :_rhs_inbounds)
             body = :(
                 if $guard(u, du, $limits)
@@ -155,11 +159,15 @@ function _build_rhs_ex(sys::FSPSystem, build_body)
     return _unresolve(_flatten(ex))
 end
 
-function _build_rhs_transient_body(sys, S, unchecked)
-    return Expr(:block, build_rhs_firstpass(sys, unchecked), build_rhs_secondpass(sys, S, unchecked))
+function _build_rhs_transient_body(sys)
+    return Expr(:block, build_rhs_firstpass(sys), build_rhs_secondpass(sys))
 end
 
-build_rhs_ex(sys::FSPSystem) = _build_rhs_ex(sys, _build_rhs_transient_body)
+function _build_rhs_transient_unchecked(sys, S)
+    return Expr(:block, _build_rhs_firstpass(sys, true), _build_rhs_secondpass(sys, S, true))
+end
+
+build_rhs_ex(sys::FSPSystem) = _build_rhs_ex(sys, _build_rhs_transient_body, _build_rhs_transient_unchecked)
 
 """
     build_rhs(sys::FSPSystem)

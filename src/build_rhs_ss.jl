@@ -34,7 +34,9 @@ are ignored.
 
 See also: [`build_rhs_ss`](@ref)
 """
-function build_rhs_singlepass_ss(sys::FSPSystem, S = nothing, unchecked = false)
+build_rhs_singlepass_ss(sys::FSPSystem) = _build_rhs_singlepass_ss(sys, nothing, false)
+
+function _build_rhs_singlepass_ss(sys::FSPSystem, S, unchecked)
     isempty(sys.rfs) && return quote end
 
     isnothing(S) && (S = netstoichmat(sys.rs))
@@ -59,7 +61,8 @@ end
 
 ##
 
-build_rhs_ex_ss(sys::FSPSystem) = _build_rhs_ex(sys, build_rhs_singlepass_ss)
+_build_rhs_ss_unchecked(sys, S) = _build_rhs_singlepass_ss(sys, S, true)
+build_rhs_ex_ss(sys::FSPSystem) = _build_rhs_ex(sys, build_rhs_singlepass_ss, _build_rhs_ss_unchecked)
 
 """
     build_rhs_ss(sys::FSPSystem)
