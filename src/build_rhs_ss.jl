@@ -62,7 +62,9 @@ end
 ##
 
 _build_rhs_ss_unchecked(sys, S) = _build_rhs_singlepass_ss(sys, S, true)
-build_rhs_ex_ss(sys::FSPSystem) = _build_rhs_ex(sys, build_rhs_singlepass_ss, _build_rhs_ss_unchecked)
+function build_rhs_ex_ss(sys::FSPSystem)
+    return _build_rhs_ex(sys, build_rhs_singlepass_ss, _build_rhs_ss_unchecked, (build_rhs_singlepass_ss,))
+end
 
 """
     build_rhs_ss(sys::FSPSystem)

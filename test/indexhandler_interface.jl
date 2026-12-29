@@ -1,7 +1,7 @@
 using Test
 using Catalyst: @reaction_network
 using FiniteStateProjection: AbstractIndexHandler, DefaultIndexHandler, FSPSystem,
-    PermutingIndexHandler, SteadyState
+    PermutingIndexHandler, RateFunction, SteadyState
 import FiniteStateProjection:
     build_rhs_firstpass, build_rhs_header, build_rhs_secondpass, build_rhs_singlepass_ss,
     getsubstitutions, pairedindices, singleindices
@@ -35,6 +35,12 @@ end
 build_rhs_firstpass(::FSPSystem{<:DelegatingIndexHandler{2}}) = :(du .= 2 .* u)
 build_rhs_secondpass(::FSPSystem{<:DelegatingIndexHandler{2}}) = :(du .+= 3)
 build_rhs_singlepass_ss(::FSPSystem{<:DelegatingIndexHandler{2}}) = :(du .= 4 .* u)
+
+const DefaultHandlerWithCustomPasses = FSPSystem{DefaultIndexHandler{2}, Vector{RateFunction}}
+
+build_rhs_firstpass(::DefaultHandlerWithCustomPasses) = :(du .= 2 .* u)
+build_rhs_secondpass(::DefaultHandlerWithCustomPasses) = :(du .+= 3)
+build_rhs_singlepass_ss(::DefaultHandlerWithCustomPasses) = :(du .= 4 .* u)
 
 @testset "Public index-handler interface" begin
     rs = @reaction_network begin
@@ -75,6 +81,25 @@ end
     @test du == [5.0 7.0; 9.0 11.0]
 
     steady = SteadyStateProblem(sys, u, pmap)
+    steady.f(du, u, steady.p, 0.0)
+    @test du == [4.0 8.0; 12.0 16.0]
+end
+
+@testset "Custom generated RHS passes with the default index handler" begin
+    rs = @reaction_network begin
+        2.0, 0 --> A
+        1.0, A + B --> 0
+    end
+    default_sys = FSPSystem(rs)
+    sys = FSPSystem(rs, default_sys.ih, RateFunction[default_sys.rfs...])
+    u = [1.0 2.0; 3.0 4.0]
+    du = similar(u)
+
+    transient = ODEProblem(sys, u, (0.0, 1.0))
+    transient.f(du, u, transient.p, 0.0)
+    @test du == [5.0 7.0; 9.0 11.0]
+
+    steady = SteadyStateProblem(sys, u)
     steady.f(du, u, steady.p, 0.0)
     @test du == [4.0 8.0; 12.0 16.0]
 end

@@ -135,11 +135,14 @@ end
 
 ##
 
-function _build_rhs_ex(sys::FSPSystem, build_checked, build_unchecked)
+_uses_default_builder(f, sys::FSPSystem) = which(f, Tuple{typeof(sys)}) === which(f, Tuple{FSPSystem})
+
+function _build_rhs_ex(sys::FSPSystem, build_checked, build_unchecked, hooks)
     header = build_rhs_header(sys)
     checked = build_checked(sys)
     body = checked
-    if sys.ih isa DefaultIndexHandler && !isempty(sys.rfs)
+    if sys.ih isa DefaultIndexHandler && !isempty(sys.rfs) &&
+            all(f -> _uses_default_builder(f, sys), hooks)
         S = netstoichmat(sys.rs)
         limits = _rhs_shift_limits(S)
         if limits !== nothing
@@ -167,7 +170,12 @@ function _build_rhs_transient_unchecked(sys, S)
     return Expr(:block, _build_rhs_firstpass(sys, true), _build_rhs_secondpass(sys, S, true))
 end
 
-build_rhs_ex(sys::FSPSystem) = _build_rhs_ex(sys, _build_rhs_transient_body, _build_rhs_transient_unchecked)
+function build_rhs_ex(sys::FSPSystem)
+    return _build_rhs_ex(
+        sys, _build_rhs_transient_body, _build_rhs_transient_unchecked,
+        (build_rhs_firstpass, build_rhs_secondpass)
+    )
+end
 
 """
     build_rhs(sys::FSPSystem)
