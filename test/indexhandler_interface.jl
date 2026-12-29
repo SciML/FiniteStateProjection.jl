@@ -104,6 +104,38 @@ end
     @test du == [4.0 8.0; 12.0 16.0]
 end
 
+@testset "Broad generated RHS hook overrides in an isolated process" begin
+    script = raw"""
+    using Test
+    using FiniteStateProjection
+    import FiniteStateProjection: build_rhs_firstpass, build_rhs_secondpass, build_rhs_singlepass_ss
+
+    build_rhs_firstpass(::FSPSystem{IH}) where {IH <: AbstractIndexHandler} = :(du .= 2 .* u)
+    build_rhs_secondpass(::FSPSystem{IH}) where {IH <: AbstractIndexHandler} = :(du .+= 3)
+    build_rhs_singlepass_ss(::FSPSystem{IH}) where {IH <: AbstractIndexHandler} = :(du .= 4 .* u)
+
+    @testset "Broad builder overrides" begin
+        rs = @reaction_network begin
+            2.0, 0 --> X
+            1.0, X --> 0
+        end
+        sys = FSPSystem(rs)
+        u = [1.0, 2.0, 3.0]
+        du = similar(u)
+
+        transient = ODEProblem(sys, u, (0.0, 1.0))
+        transient.f(du, u, transient.p, 0.0)
+        @test du == [5.0, 7.0, 9.0]
+
+        steady = SteadyStateProblem(sys, u)
+        steady.f(du, u, steady.p, 0.0)
+        @test du == [4.0, 8.0, 12.0]
+    end
+    """
+    project = dirname(Base.active_project())
+    @test success(pipeline(`$(Base.julia_cmd()) --startup-file=no --project=$project -e $script`; stdout, stderr))
+end
+
 @testset "Generated RHS bounds checks" begin
     rs = @reaction_network begin
         1.5, 0 --> A

@@ -77,6 +77,7 @@ can be done in one go for all reactions.
 See also: [`build_rhs`](@ref)
 """
 build_rhs_firstpass(sys::FSPSystem) = _build_rhs_firstpass(sys, false)
+const _DEFAULT_FIRSTPASS_METHOD = which(build_rhs_firstpass, Tuple{FSPSystem})
 
 function _build_rhs_firstpass(sys::FSPSystem, unchecked)
     isempty(sys.rfs) && return quote end
@@ -111,6 +112,7 @@ random memory access reactions are processed one by one.
 See also: [`build_rhs`](@ref)
 """
 build_rhs_secondpass(sys::FSPSystem) = _build_rhs_secondpass(sys, nothing, false)
+const _DEFAULT_SECONDPASS_METHOD = which(build_rhs_secondpass, Tuple{FSPSystem})
 
 function _build_rhs_secondpass(sys::FSPSystem, S, unchecked)
     isempty(sys.rfs) && return quote end
@@ -135,14 +137,14 @@ end
 
 ##
 
-_uses_default_builder(f, sys::FSPSystem) = which(f, Tuple{typeof(sys)}) === which(f, Tuple{FSPSystem})
+_uses_default_builder(f, sys::FSPSystem, default_method) = which(f, Tuple{typeof(sys)}) === default_method
 
 function _build_rhs_ex(sys::FSPSystem, build_checked, build_unchecked, hooks)
     header = build_rhs_header(sys)
     checked = build_checked(sys)
     body = checked
     if sys.ih isa DefaultIndexHandler && !isempty(sys.rfs) &&
-            all(f -> _uses_default_builder(f, sys), hooks)
+            all(hook -> _uses_default_builder(hook[1], sys, hook[2]), hooks)
         S = netstoichmat(sys.rs)
         limits = _rhs_shift_limits(S)
         if limits !== nothing
@@ -173,7 +175,7 @@ end
 function build_rhs_ex(sys::FSPSystem)
     return _build_rhs_ex(
         sys, _build_rhs_transient_body, _build_rhs_transient_unchecked,
-        (build_rhs_firstpass, build_rhs_secondpass)
+        ((build_rhs_firstpass, _DEFAULT_FIRSTPASS_METHOD), (build_rhs_secondpass, _DEFAULT_SECONDPASS_METHOD))
     )
 end
 
