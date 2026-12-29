@@ -152,7 +152,7 @@ function _build_rhs_ex(sys::FSPSystem, build_body)
     end
 
     ex = :((du, u, p, t) -> $(Expr(:block, header, body)))
-    return _prettify(_flatten(ex))
+    return _unresolve(_flatten(ex))
 end
 
 function _build_rhs_transient_body(sys, S, unchecked)

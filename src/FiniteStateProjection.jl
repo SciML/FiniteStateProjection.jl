@@ -55,16 +55,6 @@ _prewalk(f, x) = _prewalk_children(f(x), f)
 _prewalk_children(x, f) = x
 _prewalk_children(x::Expr, f) = Expr(x.head, map(arg -> _prewalk(f, arg), x.args)...)
 
-function _striplines(ex)
-    ex isa Expr || return ex
-    if ex.head === :macrocall
-        # A macro call requires its LineNumberNode in the second slot.
-        return Expr(:macrocall, ex.args[1:2]..., _striplines.(ex.args[3:end])...)
-    end
-    args = (arg for arg in ex.args if !(arg isa LineNumberNode))
-    return Expr(ex.head, _striplines.(args)...)
-end
-
 function _flatten(ex)
     ex isa Expr || return ex
     args = _flatten.(ex.args)
@@ -78,10 +68,6 @@ function _flatten(ex)
 end
 
 _unresolve(ex) = _prewalk(_unresolve1, ex)
-function _prettify(ex)
-    ex = _striplines(ex)
-    return _unresolve(_flatten(ex))
-end
 
 """
     AbstractIndexHandler
