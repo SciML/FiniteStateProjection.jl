@@ -7,7 +7,7 @@ import FiniteStateProjection:
     getsubstitutions, pairedindices, singleindices
 using SciMLBase: NullParameters, ODEProblem, SteadyStateProblem
 import Base: LinearIndices, vec
-import SparseArrays: SparseMatrixCSC
+import SparseArrays: SparseMatrixCSC, nnz
 
 struct DelegatingIndexHandler{N} <: AbstractIndexHandler
     delegate::DefaultIndexHandler{N}
@@ -31,6 +31,15 @@ function build_rhs_header(::FSPSystem{<:DelegatingIndexHandler})
         birth, death = p
     end
 end
+
+struct ReverseIndexHandler <: AbstractIndexHandler end
+
+pairedindices(::ReverseIndexHandler, arr, shift) = pairedindices(DefaultIndexHandler{1}(), arr, shift)
+getsubstitutions(::ReverseIndexHandler, rs; state_sym) =
+    getsubstitutions(DefaultIndexHandler{1}(), rs; state_sym)
+LinearIndices(::ReverseIndexHandler, dims::Tuple{Int}) = only(dims):-1:1
+LinearIndices(ih::ReverseIndexHandler, arr::AbstractVector) = LinearIndices(ih, size(arr))
+vec(::ReverseIndexHandler, arr::AbstractVector) = reverse(arr)
 
 build_rhs_firstpass(::FSPSystem{<:DelegatingIndexHandler{2}}) = :(du .= 2 .* u)
 build_rhs_secondpass(::FSPSystem{<:DelegatingIndexHandler{2}}) = :(du .+= 3)
@@ -182,6 +191,28 @@ end
     @test SparseMatrixCSC(sys, (3,), pmap, 0.0)[2, 2] == -9007199254740996.0
     @test_throws KeyError SparseMatrixCSC(sys, (3,), pmap[1:1], 0.0)
     @test_throws KeyError SparseMatrixCSC(sys, (3,), pmap[1:1], SteadyState())
+end
+
+@testset "Steady-state diagonal aggregation" begin
+    rs = @reaction_network begin
+        1.0, 0 --> X
+        1.0e16, X --> X
+        2.0, X --> 0
+    end
+    expected = [-1.0 2.0 0.0; 1.0 -2.0 4.0; 0.0 1.0 -4.0]
+    default_system = FSPSystem(rs)
+    reverse_system = FSPSystem(rs, ReverseIndexHandler())
+    p = NullParameters()
+
+    # At X = 1 the self-transition rounds away the preceding -1 contribution.
+    @test SparseMatrixCSC(default_system, (3,), p, SteadyState()) == expected
+    @test SparseMatrixCSC(reverse_system, (3,), p, SteadyState()) == expected[3:-1:1, 3:-1:1]
+    for sys in (default_system, reverse_system)
+        @test size(SparseMatrixCSC(sys, (0,), p, SteadyState())) == (0, 0)
+        only_self = SparseMatrixCSC(sys, (1,), p, SteadyState())
+        @test only_self == zeros(1, 1)
+        @test nnz(only_self) == 1
+    end
 end
 
 @testset "Index handler error handling" begin
