@@ -34,19 +34,23 @@ are ignored.
 
 See also: [`build_rhs_ss`](@ref)
 """
-function build_rhs_singlepass_ss(sys::FSPSystem)
+build_rhs_singlepass_ss(sys::FSPSystem) = _build_rhs_singlepass_ss(sys, nothing, false)
+const _DEFAULT_SINGLEPASS_SS_METHOD = which(build_rhs_singlepass_ss, Tuple{FSPSystem})
+
+function _build_rhs_singlepass_ss(sys::FSPSystem, S, unchecked)
     isempty(sys.rfs) && return quote end
 
-    S = netstoichmat(sys.rs)
+    isnothing(S) && (S = netstoichmat(sys.rs))
+    read, write = _rhs_accessors(unchecked)
     ret = Expr(:block, :(fill!(du, 0)))
 
     for (i, rf) in enumerate(sys.rfs)
         ex = quote
             for (idx_in, idx_out) in
                 pairedindices($(sys.ih), u, $(CartesianIndex(S[:, i]...)))
-                rate = u[idx_in] * $(rf.expression)
-                du[idx_in] -= rate
-                du[idx_out] += rate
+                rate = $read(u, idx_in) * $(rf.expression)
+                $write(du, $read(du, idx_in) - rate, idx_in)
+                $write(du, $read(du, idx_out) + rate, idx_out)
             end
         end
 
@@ -58,17 +62,12 @@ end
 
 ##
 
+_build_rhs_ss_unchecked(sys, S) = _build_rhs_singlepass_ss(sys, S, true)
 function build_rhs_ex_ss(sys::FSPSystem)
-    header = build_rhs_header(sys)
-    single_pass = build_rhs_singlepass_ss(sys)
-
-    body = Expr(:block, header, single_pass)
-
-    ex = :((du, u, p, t) -> $(body))
-
-    ex = _prettify(_flatten(ex))
-
-    return ex
+    return _build_rhs_ex(
+        sys, build_rhs_singlepass_ss, _build_rhs_ss_unchecked,
+        ((build_rhs_singlepass_ss, _DEFAULT_SINGLEPASS_SS_METHOD),)
+    )
 end
 
 """

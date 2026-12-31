@@ -1,10 +1,11 @@
 using Test
 using Catalyst: @reaction_network
 using FiniteStateProjection: AbstractIndexHandler, DefaultIndexHandler, FSPSystem,
-    PermutingIndexHandler, SteadyState
+    PermutingIndexHandler, RateFunction, SteadyState
 import FiniteStateProjection:
-    build_rhs_header, getsubstitutions, pairedindices, singleindices
-using SciMLBase: NullParameters, ODEProblem
+    build_rhs_firstpass, build_rhs_header, build_rhs_secondpass, build_rhs_singlepass_ss,
+    getsubstitutions, pairedindices, singleindices
+using SciMLBase: NullParameters, ODEProblem, SteadyStateProblem
 import Base: LinearIndices, vec
 import SparseArrays: SparseMatrixCSC, nnz
 
@@ -40,6 +41,16 @@ LinearIndices(::ReverseIndexHandler, dims::Tuple{Int}) = only(dims):-1:1
 LinearIndices(ih::ReverseIndexHandler, arr::AbstractVector) = LinearIndices(ih, size(arr))
 vec(::ReverseIndexHandler, arr::AbstractVector) = reverse(arr)
 
+build_rhs_firstpass(::FSPSystem{<:DelegatingIndexHandler{2}}) = :(du .= 2 .* u)
+build_rhs_secondpass(::FSPSystem{<:DelegatingIndexHandler{2}}) = :(du .+= 3)
+build_rhs_singlepass_ss(::FSPSystem{<:DelegatingIndexHandler{2}}) = :(du .= 4 .* u)
+
+const DefaultHandlerWithCustomPasses = FSPSystem{DefaultIndexHandler{2}, Vector{RateFunction}}
+
+build_rhs_firstpass(::DefaultHandlerWithCustomPasses) = :(du .= 2 .* u)
+build_rhs_secondpass(::DefaultHandlerWithCustomPasses) = :(du .+= 3)
+build_rhs_singlepass_ss(::DefaultHandlerWithCustomPasses) = :(du .= 4 .* u)
+
 @testset "Public index-handler interface" begin
     rs = @reaction_network begin
         birth, 0 --> X
@@ -62,6 +73,99 @@ vec(::ReverseIndexHandler, arr::AbstractVector) = reverse(arr)
     default_problem.f(default_du, u0, default_problem.p, 0.0)
     custom_problem.f(custom_du, u0, custom_problem.p, 0.0)
     @test custom_du == default_du
+end
+
+@testset "Custom generated RHS passes" begin
+    rs = @reaction_network begin
+        birth, 0 --> A
+        death, A + B --> 0
+    end
+    sys = FSPSystem(rs, DelegatingIndexHandler{2}())
+    pmap = [:birth => 2.0, :death => 1.0]
+    u = [1.0 2.0; 3.0 4.0]
+    du = similar(u)
+
+    transient = ODEProblem(sys, u, (0.0, 1.0), pmap)
+    transient.f(du, u, transient.p, 0.0)
+    @test du == [5.0 7.0; 9.0 11.0]
+
+    steady = SteadyStateProblem(sys, u, pmap)
+    steady.f(du, u, steady.p, 0.0)
+    @test du == [4.0 8.0; 12.0 16.0]
+end
+
+@testset "Custom generated RHS passes with the default index handler" begin
+    rs = @reaction_network begin
+        2.0, 0 --> A
+        1.0, A + B --> 0
+    end
+    default_sys = FSPSystem(rs)
+    sys = FSPSystem(rs, default_sys.ih, RateFunction[default_sys.rfs...])
+    u = [1.0 2.0; 3.0 4.0]
+    du = similar(u)
+
+    transient = ODEProblem(sys, u, (0.0, 1.0))
+    transient.f(du, u, transient.p, 0.0)
+    @test du == [5.0 7.0; 9.0 11.0]
+
+    steady = SteadyStateProblem(sys, u)
+    steady.f(du, u, steady.p, 0.0)
+    @test du == [4.0 8.0; 12.0 16.0]
+end
+
+@testset "Broad generated RHS hook overrides in an isolated process" begin
+    script = raw"""
+    using Test
+    using FiniteStateProjection
+    import FiniteStateProjection: build_rhs_firstpass, build_rhs_secondpass, build_rhs_singlepass_ss
+
+    build_rhs_firstpass(::FSPSystem{IH}) where {IH <: AbstractIndexHandler} = :(du .= 2 .* u)
+    build_rhs_secondpass(::FSPSystem{IH}) where {IH <: AbstractIndexHandler} = :(du .+= 3)
+    build_rhs_singlepass_ss(::FSPSystem{IH}) where {IH <: AbstractIndexHandler} = :(du .= 4 .* u)
+
+    @testset "Broad builder overrides" begin
+        rs = @reaction_network begin
+            2.0, 0 --> X
+            1.0, X --> 0
+        end
+        sys = FSPSystem(rs)
+        u = [1.0, 2.0, 3.0]
+        du = similar(u)
+
+        transient = ODEProblem(sys, u, (0.0, 1.0))
+        transient.f(du, u, transient.p, 0.0)
+        @test du == [5.0, 7.0, 9.0]
+
+        steady = SteadyStateProblem(sys, u)
+        steady.f(du, u, steady.p, 0.0)
+        @test du == [4.0, 8.0, 12.0]
+    end
+    """
+    project = dirname(Base.active_project())
+    @test success(pipeline(`$(Base.julia_cmd()) --startup-file=no --project=$project -e $script`; stdout, stderr))
+end
+
+@testset "Generated RHS bounds checks" begin
+    rs = @reaction_network begin
+        1.5, 0 --> A
+        2.0, A --> B
+        0.75, B --> 0
+    end
+    sys = FSPSystem(rs)
+    u = [0.5 0.04 0.1; 0.125 0.2 0.035]
+    for prob in (ODEProblem(sys, u, (0.0, 1.0)), SteadyStateProblem(sys, u))
+        du = similar(u)
+        checked = similar(u)
+        prob.f(du, u, prob.p, 0.0)
+        prob.f(view(checked, :, :), u, prob.p, 0.0)
+        @test isequal(du, checked)
+        prob.f(checked, view(u, :, :), prob.p, 0.0)
+        @test isequal(du, checked)
+        @test_throws BoundsError prob.f(zeros(3, 2), u, prob.p, 0.0)
+
+        empty = zeros(0, 3)
+        @test isnothing(prob.f(similar(empty), empty, prob.p, 0.0))
+    end
 end
 
 @testset "Sparse assembly parameter handling" begin
